@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Register</title>
+    <script src="/js_libs/jquery.min.js"></script>
+    <script src="/js_libs/uidash_util.js"></script>
+    <script src="/js_libs/uidash_dialogue.js"></script>
+    <link rel="stylesheet" href="/js_libs/uidash_dialogue.css"/>
+    <link rel="stylesheet" href="/js_libs/uidash.css"/>
+    <link rel="stylesheet" href="/global_ui/ui.css"/>
+    <link rel="stylesheet" href="css/auth.css"/>
+    <script src="js/config.js"></script>
+    <script src="js/auth.js"></script>
+  </head>
+  <body is="x-ui-">
+    <ui-rest>
+      <ui-tabbar>
+        <ui-behind></ui-behind>
+        <ui-last><a class="logo" href="/"></a></ui-last>
+      </ui-tabbar>
+      <ui-content>
+        <ui-area>
+          <main>
+            <form id="register">
+              <p>You choose your password after opening the link in the confirmation mail.</p>
+              <p>Lost the link, your password, or the QR code for your authenticator app? Just register again with the same email address. A mail is only sent
+              once every 2 days (cool off phase).</p>
+              <input name="firstname" placeholder="First Name" autocomplete="given-name" required autofocus/>
+              <input name="lastname" placeholder="Last Name" autocomplete="family-name" required/>
+              <input name="organisation" placeholder="Organisation (University or Company; optional)" maxlength="200" autocomplete="organization"/>
+              <input name="user-id" placeholder="User ID (optional)" maxlength="200" autocomplete="off"/>
+              <input name="email" type="email" placeholder="Email" autocomplete="email" required/>
+              <input name="invitation" placeholder="Invitation Code" autocomplete="off" required/>
+              <button type="submit">Register</button>
+            </form>
+            <p id="done" hidden>A confirmation mail was sent to <b id="email"></b>. Check the inbox and click the link.</p>
+          </main>
+        </ui-area>
+      </ui-content>
+    </ui-rest>
+
+    <!-- invitation, email and fields are the reasons the backend sends with a 400 -->
+    <ui-dialogue class="invitation" data-background="important">
+      <p>The invitation code is invalid or has expired.</p>
+    </ui-dialogue>
+    <ui-dialogue class="email" data-background="important">
+      <p>Invalid email address.</p>
+    </ui-dialogue>
+    <ui-dialogue class="fields" data-background="important">
+      <p>Please fill in all fields that are not optional.</p>
+    </ui-dialogue>
+    <!-- blocked by hand, or an admin -->
+    <ui-dialogue class="blocked" data-background="important">
+      <p>This account can not be registered again, please contact an administrator.</p>
+    </ui-dialogue>
+    <ui-dialogue class="sent" data-background="important">
+      <p>A confirmation mail was already sent to this address in the last 2 days, please try again later.</p>
+    </ui-dialogue>
+    <ui-dialogue class="mail" data-background="important">
+      <p>The confirmation mail could not be sent, please try again later.</p>
+    </ui-dialogue>
+    <ui-dialogue class="unavailable" data-background="important">
+      <p>The service is not available, please try again later.</p>
+    </ui-dialogue>
+
+    <script>
+      var form = document.getElementById('register');
+      form.elements.invitation.value = $.query_params().invitation || '';
+      auth_submit(form, async function(data, button) {
+        var res = await auth_post('register', data);
+        if (res.ok) {
+          document.getElementById('email').textContent = data.get('email');
+          form.hidden = true;
+          document.getElementById('done').hidden = false;
+        } else if (res.status == 400) {
+          var reason = await res.text();
+          auth_message(['invitation', 'email'].includes(reason) ? reason : 'fields', button);
+        } else if (res.status == 409) {
+          auth_message('blocked', button);
+        } else if (res.status == 429) {
+          auth_message('sent', button);
+        } else {
+          auth_message('mail', button);
+        }
+      });
+    </script>
+  </body>
+</html>

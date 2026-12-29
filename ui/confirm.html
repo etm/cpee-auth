@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Confirm Registration</title>
+    <script src="/js_libs/jquery.min.js"></script>
+    <script src="/js_libs/uidash_util.js"></script>
+    <script src="/js_libs/uidash_dialogue.js"></script>
+    <link rel="stylesheet" href="/js_libs/uidash_dialogue.css"/>
+    <link rel="stylesheet" href="/js_libs/uidash.css"/>
+    <link rel="stylesheet" href="/global_ui/ui.css"/>
+    <link rel="stylesheet" href="css/auth.css"/>
+    <script src="js/config.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/libs/qrcode.min.js"></script>
+  </head>
+  <body is="x-ui-">
+    <ui-rest>
+      <ui-tabbar>
+        <ui-behind></ui-behind>
+        <ui-last><a class="logo" href="/"></a></ui-last>
+      </ui-tabbar>
+      <ui-content>
+        <ui-area>
+          <main>
+            <p id="invalid" hidden>This link is invalid or has already been used.</p>
+            <form id="confirm" hidden>
+              <p>Choose a password to confirm the registration of <b id="user"></b>. You will then be
+              shown a QR code for your authenticator app, <b>only once</b>. If you already have an
+              account, its password and authenticator key are replaced.</p>
+              <input name="password" type="password" placeholder="Password (at least 12 characters)" minlength="12" maxlength="200" autocomplete="new-password" required/>
+              <input id="repeat" type="password" placeholder="Repeat Password" autocomplete="new-password" required/>
+              <button type="submit">Confirm</button>
+            </form>
+            <div id="otp" hidden>
+              <p>Welcome <span id="firstname"></span> <span id="lastname"></span>. Scan this QR code with your authenticator app
+              (e.g. Google Authenticator, Aegis, FreeOTP). It is shown <b>only once</b>.</p>
+              <canvas id="qr"></canvas>
+              <p>Or enter the key manually:<br/><code id="secret"></code></p>
+              <p>Then <a href="login.html">login</a> with <b id="username"></b>, your password and the current code.</p>
+            </div>
+          </main>
+        </ui-area>
+      </ui-content>
+    </ui-rest>
+
+    <ui-dialogue class="password" data-background="important">
+      <p>The password needs 12 to 200 characters.</p>
+    </ui-dialogue>
+    <ui-dialogue class="repeat" data-background="important">
+      <p>The passwords are not the same.</p>
+    </ui-dialogue>
+    <ui-dialogue class="unavailable" data-background="important">
+      <p>The service is not available, please try again later.</p>
+    </ui-dialogue>
+
+    <script>
+      var params = $.query_params();
+      var link = { user: params.user || '', token: params.token || '' };
+      var form = document.getElementById('confirm');
+      document.getElementById('user').textContent = link.user;
+
+      // the GET only checks the link, confirming needs the button, as mail scanners prefetch links
+      auth_get('confirm', link).then(function(res) {
+        document.getElementById(res.ok ? 'confirm' : 'invalid').hidden = false;
+      }).catch(function() {
+        form.hidden = false;
+        auth_message('unavailable', '#confirm button');
+      });
+
+      auth_submit(form, async function(data, button) {
+        if (data.get('password') != document.getElementById('repeat').value) {
+          auth_message('repeat', button);
+          return;
+        }
+        var res = await auth_post('confirm', { user: link.user, token: link.token, password: data.get('password') });
+        if (res.status == 400) { auth_message('password', button); return; }
+        form.hidden = true;
+        if (!res.ok) { document.getElementById('invalid').hidden = false; return; }
+        var otp = await res.json();
+        document.getElementById('firstname').textContent = otp.firstname || '';
+        document.getElementById('lastname').textContent = otp.lastname || '';
+        document.getElementById('username').textContent = otp.username;
+        document.getElementById('secret').textContent = otp.secret.match(/.{1,4}/g).join(' ');
+        document.getElementById('otp').hidden = false;
+        // the key is shown only once, so a missing qr lib must not hide it
+        if (window.QRCode) {
+          QRCode.toCanvas(document.getElementById('qr'), otp.uri, { width: 256, errorCorrectionLevel: 'M' });
+        } else {
+          document.getElementById('qr').hidden = true;
+        }
+      });
+    </script>
+  </body>
+</html>

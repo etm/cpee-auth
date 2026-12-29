@@ -1,0 +1,109 @@
+<!--
+  This file is part of CPEE-AUTH.
+
+  CPEE-AUTH is free software: you can redistribute it and/or modify it
+  under the terms of the GNU Lesser General Public License as published by the
+  Free Software Foundation, either version 3 of the License, or (at your
+  option) any later version.
+
+  CPEE-AUTH is distributed in the hope that it will be useful, but WITHOUT
+  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+  FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for
+  more details.
+
+  You should have received a copy of the GNU Lesser General Public License
+  along with CPEE-AUTH (file LICENSE in the main directory). If not, see
+  <http://www.gnu.org/licenses/>.
+-->
+
+<description xmlns="http://riddl.org/ns/description/1.0" xmlns:ann="http://riddl.org/ns/annotation/1.0" xmlns:xi="http://www.w3.org/2001/XInclude" datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <message name="login">
+    <parameter name="username" type="string">
+      <param name="pattern">[a-zA-Z0-9_][a-zA-Z0-9_.+@\-]*</param>
+    </parameter>
+    <parameter name="password" type="string"/>
+    <parameter name="code" type="string">
+      <param name="pattern">[0-9]{6}</param>
+    </parameter>
+    <optional>
+      <parameter name="redirect" type="string"/>
+    </optional>
+  </message>
+  <message name="redirect">
+    <optional>
+      <parameter name="redirect" type="string"/>
+    </optional>
+  </message>
+  <message name="register">
+    <parameter name="firstname" type="string"/>
+    <parameter name="lastname" type="string"/>
+    <optional>
+      <parameter name="organisation" type="string"/>
+    </optional>
+    <optional>
+      <parameter name="user-id" type="string"/>
+    </optional>
+    <parameter name="email" type="string"/>
+    <parameter name="invitation" type="string"/>
+  </message>
+  <message name="invitations">
+    <parameter name="invitations" mimetype="application/json"/>
+  </message>
+  <message name="invitation">
+    <parameter name="days" type="string">
+      <param name="pattern">[0-9]{1,3}</param>
+    </parameter>
+    <optional>
+      <parameter name="role" type="string">
+        <param name="pattern">[a-zA-Z0-9_\-]{1,50}</param>
+      </parameter>
+    </optional>
+  </message>
+  <message name="confirm">
+    <parameter name="user" type="string"/>
+    <parameter name="token" type="string"/>
+  </message>
+  <message name="acknowledge">
+    <parameter name="user" type="string"/>
+    <parameter name="token" type="string"/>
+    <parameter name="password" type="string"/>
+  </message>
+  <message name="target">
+    <parameter name="target" mimetype="text/plain"/>
+  </message>
+  <message name="otp">
+    <parameter name="otp" mimetype="application/json"/>
+  </message>
+
+  <!-- the pages are static, see ui/ and tools/cpee-auth cpui -->
+  <resource>
+    <!-- target of auth_request: 200 (+ X-User, X-Role, X-Name headers), 401, or 403 -->
+    <get in="*"/>
+    <!-- 200 + redirect target, 401, 429 -->
+    <resource relative="login">
+      <post in="login" out="target"/>
+    </resource>
+    <resource relative="logout">
+      <get in="redirect"/>
+    </resource>
+    <!-- 200, 400 + reason (invitation|fields|email), 409, 429, 502 -->
+    <resource relative="register">
+      <post in="register"/>
+    </resource>
+    <!-- GET only checks the link (200, 404), POST sets the password, acknowledges and returns
+         the otp key once (200, 400 + reason (password), 404) -->
+    <resource relative="confirm">
+      <get in="confirm"/>
+      <post in="acknowledge" out="otp"/>
+    </resource>
+    <!-- only for role admin, else 401, 403. POST adds a key valid for 1-365 days, else 400.
+         role is the one users registering with it get, without it :default_role: -->
+    <resource relative="invitations">
+      <get out="invitations"/>
+      <post in="invitation"/>
+      <resource relative="[A-Z2-7]{16}">
+        <delete/>
+      </resource>
+    </resource>
+  </resource>
+</description>

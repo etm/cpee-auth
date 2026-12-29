@@ -1,0 +1,8 @@
+/* only what /js_libs/uidash.css and /global_ui/ui.css don't have */
+main { width: 30em; max-width: 100%; margin: 3em auto; }
+
+[is="x-ui-"] form { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6em; }
+[is="x-ui-"] form input { box-sizing: border-box; width: 100%; }
+
+#qr { margin: 1em 0; }
+[hidden] { display: none !important; }

@@ -1,0 +1,202 @@
+#!/usr/bin/ruby
+#
+# This file is part of CPEE-AUTH.
+#
+# CPEE-AUTH is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Lesser General Public License as published by the
+# Free Software Foundation, either version 3 of the License, or (at your
+# option) any later version.
+#
+# CPEE-AUTH is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Lesser General Public License
+# along with CPEE-AUTH (file LICENSE in the main directory).  If not, see
+# <http://www.gnu.org/licenses/>.
+
+curpath = __dir__
+require 'rubygems'
+require 'optparse'
+require 'fileutils'
+require 'json'
+require 'securerandom'
+require 'erb'
+require 'tmpdir'
+require 'shellwords'
+require 'io/console'
+require_relative File.join('..','lib','cpee-auth','password')
+
+def wrap(s, width=78, indent=18)
+	lines = []
+	line, s = s[0..indent-2], s[indent..-1]
+  s.split(/\n/).each do |ss|
+    ss.split(/[ \t]+/).each do |word|
+      if line.size + word.size >= width
+        lines << line
+        line = (" " * (indent)) + word
+      else
+        line << " " << word
+      end
+    end
+    lines << line if line
+    line = (" " * (indent-1))
+  end
+	return lines.join "\n"
+end
+
+# the browser build of qrcode is installed as js/libs/qrcode.min.js, qrcode >= 1.5
+# no longer contains one
+def qrcode(ui,package,version,file,npm_options)
+  Dir.mktmpdir do |tmp|
+    unless system('npm','pack',"#{package}@#{version}",'--pack-destination',tmp,'--silent',*Shellwords.split(npm_options),out: File::NULL)
+      puts "npm pack #{package}@#{version} failed."
+      return false
+    end
+    system('tar','xzf',Dir.glob(File.join(tmp,'*.tgz')).first,'-C',tmp)
+    src = File.join(tmp,'package',file)
+    unless File.exist?(src)
+      puts "#{file} not found in #{package}@#{version}."
+      return false
+    end
+    FileUtils.mkdir_p(File.join(ui,'js','libs'))
+    FileUtils.cp(src,File.join(ui,'js','libs','qrcode.min.js'))
+    puts "Installed #{package}@#{version} #{file} as js/libs/qrcode.min.js."
+  end
+  true
+end
+
+# show text as a qr code in the terminal (kitty graphics protocol, e.g. ghostty)
+def qrcode_terminal(text)
+  require 'rqrcode_core'
+  require 'zlib'
+
+  rows  = 15 # height in terminal lines
+  scale = 8  # pixels per module
+  quiet = 4  # empty border in modules
+
+  modules = RQRCodeCore::QRCode.new(text, level: :m).modules
+  border = [false] * quiet
+  empty = [[false] * (modules.length + 2 * quiet)] * quiet
+  size = (modules.length + 2 * quiet) * scale
+  pixels = (empty + modules.map{ |row| border + row + border } + empty).map do |row|
+    row.map{ |dark| (dark ? "\x00" : "\xff").b * 3 * scale }.join * scale
+  end.join
+
+  chunks = [Zlib.deflate(pixels)].pack('m0').scan(/.{1,4096}/)
+  chunks.each_with_index do |chunk,i|
+    head = i == 0 ? "a=T,q=2,f=24,o=z,s=#{size},v=#{size},r=#{rows}," : ''
+    print "\e_G#{head}m=#{i < chunks.length - 1 ? 1 : 0};#{chunk}\e\\"
+  end
+  puts
+rescue LoadError
+  puts 'For a qr code: gem install rqrcode_core'
+end
+
+# asks twice in a terminal, else reads one line from stdin; returns the hash
+def password
+  if $stdin.tty?
+    pass = $stdin.getpass('Password: ')
+    if pass != $stdin.getpass('Repeat password: ')
+      puts 'The passwords are not the same.'
+      exit 1
+    end
+  else
+    pass = $stdin.gets.to_s.chomp
+  end
+  length = CPEE::Auth::Password::LENGTH
+  unless length.include?(pass.length)
+    puts "The password needs #{length.min} to #{length.max} characters."
+    exit 1
+  end
+  CPEE::Auth::Password::create(pass)
+end
+
+issuer = 'cpee-auth'
+qr_package = 'qrcode'
+qr_version = '1.4.4'
+qr_file = 'build/qrcode.min.js'
+npm_options = ''
+ARGV.options { |opt|
+  opt.summary_indent = ' ' * 2
+  opt.summary_width = 15
+  opt.banner = "Usage:\n#{opt.summary_indent}#{File.basename($0)} [options] new DIR\n#{opt.summary_indent}#{File.basename($0)} [options] cpui DIR\n#{opt.summary_indent}#{File.basename($0)} [options] user DIR USERNAME ROLE\n#{opt.summary_indent}#{File.basename($0)} [options] password DIR USERNAME\n"
+  opt.on("Options:")
+  opt.on("--help", "-h", "This text") { puts opt; exit }
+  opt.on("--issuer NAME", "-i NAME", "Issuer shown in authenticator apps (user).") { |i| issuer = i }
+  opt.on("--qrcode-package NAME", "npm package for cpui (#{qr_package}).") { |i| qr_package = i }
+  opt.on("--qrcode-version VERSION", "Its version (#{qr_version}).") { |i| qr_version = i }
+  opt.on("--qrcode-file PATH", "Browser build inside the package (#{qr_file}).") { |i| qr_file = i }
+  opt.on("--npm-options OPTIONS", "Further npm options, e.g. \"--registry URL\".") { |i| npm_options = i }
+	opt.on("")
+  opt.on(wrap("[new DIR]         scaffolds a sample auth service."))
+	opt.on("")
+  opt.on(wrap("[cpui DIR]        scaffolds the html login/register/confirm pages, and installs the qrcode lib through npm. Updating keeps js/config.js."))
+	opt.on("")
+  opt.on(wrap("[user DIR USERNAME ROLE] creates or replaces DIR/users/USERNAME/user.json with a fresh 2fa key, asks for a password, and prints the otpauth:// uri for authenticator apps, in a terminal also as qr code (kitty graphics, e.g. ghostty)."))
+	opt.on("")
+  opt.on(wrap("[password DIR USERNAME] sets the password of an existing user, the 2fa key is kept."))
+  opt.parse!
+}
+if (ARGV.length <  2) ||
+   (ARGV.length == 2  && !(%w(new cpui).include?(ARGV[0]))) ||
+   (ARGV.length == 4  && !(%w(user).include?(ARGV[0]))) ||
+   (ARGV.length == 3  && !(%w(password).include?(ARGV[0]))) ||
+   (ARGV.length >  4)
+  puts ARGV.options
+  exit
+end
+command = ARGV[0]
+p1      = ARGV[1]
+
+if command == 'new'
+  # only these files, server/ may also contain users, invitations and the secret
+  insta = "#{curpath}/../server/"
+  if !File.exist?(p1)
+    FileUtils.mkdir_p(File.join(p1,'users'))
+    FileUtils.cp(%w(auth auth.conf).map{ |f| File.join(insta,f) },p1)
+  else
+    FileUtils.cp_r(File.join(insta,'auth'),p1,remove_destination: true)
+    puts 'Directory already exists, updating ...'
+  end
+elsif command == 'cpui'
+  ui = "#{curpath}/../ui/"
+  if !File.exist?(p1)
+    FileUtils.cp_r(ui,p1)
+  else
+    config = File.join(p1,'js','config.js')
+    keep = File.read(config) if File.exist?(config)
+    FileUtils.cp_r(Dir.glob(File.join(ui,'*')),p1,remove_destination: true)
+    File.write(config,keep) if keep
+    puts 'Directory already exists, updating (js/config.js is kept) ...'
+  end
+  exit 1 unless qrcode(p1,qr_package,qr_version,qr_file,npm_options)
+elsif command == 'user'
+  name, role = ARGV[2], ARGV[3]
+  unless name =~ /\A[a-zA-Z0-9_][a-zA-Z0-9_.+@\-]*\z/
+    puts 'Invalid username.'
+    exit 1
+  end
+  hash = password
+  base32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  secret = SecureRandom.random_bytes(20).unpack1('B*').scan(/.{5}/).map{ |b| base32[b.to_i(2)] }.join
+  dir = File.join(p1,'users',name)
+  FileUtils.mkdir_p(dir)
+  File.write(File.join(dir,'user.json'),JSON.pretty_generate('username' => name, 'password' => hash, 'totp' => secret, 'role' => role, 'acknowledged' => true))
+  File.chmod(0600,File.join(dir,'user.json'))
+  uri = "otpauth://totp/#{ERB::Util.url_encode(issuer)}:#{ERB::Util.url_encode(name)}?secret=#{secret}&issuer=#{ERB::Util.url_encode(issuer)}"
+  puts uri
+  qrcode_terminal(uri) if $stdout.tty?
+elsif command == 'password'
+  file = File.join(p1,'users',ARGV[2],'user.json')
+  unless File.file?(file)
+    puts "#{file} not found."
+    exit 1
+  end
+  user = JSON.parse(File.read(file))
+  user['password'] = password
+  File.write(file + '.tmp',JSON.pretty_generate(user),perm: 0600)
+  File.rename(file + '.tmp',file)
+  puts "Password of #{ARGV[2]} set."
+end

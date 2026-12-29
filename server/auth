@@ -1,0 +1,42 @@
+#!/usr/bin/ruby
+#
+# This file is part of CPEE-AUTH.
+#
+# CPEE-AUTH is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Lesser General Public License as published by the
+# Free Software Foundation, either version 3 of the License, or (at your
+# option) any later version.
+#
+# CPEE-AUTH is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Lesser General Public License
+# along with CPEE-AUTH (file LICENSE in the main directory).  If not, see
+# <http://www.gnu.org/licenses/>.
+
+if File.exist?(File.join(__dir__,'..','lib','cpee-auth','implementation.rb'))
+  require_relative File.join(__dir__,'..','lib','cpee-auth','implementation')
+elsif File.exist?(File.join(Dir.home,'Projects','cpee-auth','lib','cpee-auth','implementation.rb'))
+  require_relative File.join(Dir.home, 'Projects','cpee-auth','lib','cpee-auth','implementation')
+else
+  require 'cpee-auth/implementation'
+end
+
+options = {
+  :host => 'localhost',
+  :bind => '127.0.0.1',
+  :port => 9345,
+  :secure => false
+}
+
+Riddl::Server.new(CPEE::Auth::SERVER, options) do
+  accessible_description true
+
+  @riddl_opts[:users_dir] ||= File.join(__dir__,'users')
+  @riddl_opts[:invitations_dir] ||= File.join(__dir__,'invitations')
+  @riddl_opts[:secret_file] ||= File.join(__dir__,'auth.secret')
+
+  use CPEE::Auth::implementation(@riddl_opts)
+end.loop!

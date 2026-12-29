@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Login</title>
+    <script src="/js_libs/jquery.min.js"></script>
+    <script src="/js_libs/uidash_dialogue.js"></script>
+    <link rel="stylesheet" href="/js_libs/uidash_dialogue.css"/>
+    <link rel="stylesheet" href="/js_libs/uidash.css"/>
+    <link rel="stylesheet" href="/global_ui/ui.css"/>
+    <link rel="stylesheet" href="css/auth.css"/>
+    <script src="js/config.js"></script>
+    <script src="js/auth.js"></script>
+  </head>
+  <body is="x-ui-">
+    <ui-rest>
+      <ui-tabbar>
+        <ui-behind></ui-behind>
+        <ui-last><a class="logo" href="/"></a></ui-last>
+      </ui-tabbar>
+      <ui-content>
+        <ui-area>
+          <main>
+            <form id="login">
+              <input name="username" placeholder="Username or Email" autocomplete="username" required autofocus/>
+              <input name="password" type="password" placeholder="Password" autocomplete="current-password" required/>
+              <input name="code" placeholder="2FA Code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required/>
+              <button type="submit">Login</button>
+            </form>
+            <p><a href="register.html">Register</a></p>
+          </main>
+        </ui-area>
+      </ui-content>
+    </ui-rest>
+
+    <ui-dialogue class="invalid" data-background="important">
+      <p>Invalid username, password or code.</p>
+    </ui-dialogue>
+    <ui-dialogue class="attempts" data-background="important">
+      <p>Too many attempts, try again later.</p>
+    </ui-dialogue>
+    <ui-dialogue class="unavailable" data-background="important">
+      <p>The service is not available, please try again later.</p>
+    </ui-dialogue>
+
+    <script>
+      // nginx can't urlencode, so login.html?redirect=$request_uri arrives raw, i.e. may
+      // contain further ?/& - everything after redirect= is the target
+      var redirect = (location.search.match(/^\?redirect=(.*)$/s) || [])[1] || '';
+
+      auth_submit(document.getElementById('login'), async function(data, button) {
+        data.append('redirect', redirect);
+        var res = await auth_post('login', data);
+        if (res.ok) {
+          location.href = await res.text();
+        } else {
+          auth_message(res.status == 429 ? 'attempts' : 'invalid', button);
+        }
+      });
+    </script>
+  </body>
+</html>
